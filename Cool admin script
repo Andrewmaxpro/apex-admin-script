@@ -1,0 +1,403 @@
+-- 1. Load the UI and ESP Libraries
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/refs/heads/main/Library.lua"))()
+local ESPLibrary = loadstring(game:HttpGet("https://raw.githubusercontent.com/bocaj111004/ESPLibrary/refs/heads/main/Library.lua"))()
+
+-- 2. Services & Dynamic Helpers
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+
+local function getChar() return LocalPlayer.Character end
+local function getHRP() local c = getChar() return c and c:FindFirstChild("HumanoidRootPart") end
+local function getHumanoid() local c = getChar() return c and c:FindFirstChildOfClass("Humanoid") end
+
+-- 3. Create the Main Window (Mobile buttons on Left, Watermark top-left by default)
+local Window = Library:CreateWindow({
+    Title = "Apex Admin",
+    Footer = "v3.1.0 | Mobile Left & Watermark Top-Left",
+    Icon = "shield",
+    ToggleKeybind = Enum.KeyCode.RightControl,
+    Center = true,
+    AutoShow = true,
+    NotifySide = "Right",
+    ShowCustomCursor = false, -- Custom cursor off by default
+    MobileButtonsSide = "Left" -- Moved to top-left area below Roblox icon
+})
+
+Library.ShowToggleFrameInKeybinds = true
+
+-- 4. Setup Live Watermark (Top-Left by default in Obsidian)
+Library:SetWatermarkVisibility(true)
+local FrameTimer = tick()
+local FrameCounter = 0
+local FPS = 60
+RunService.RenderStepped:Connect(function()
+    FrameCounter += 1
+    if (tick() - FrameTimer) >= 1 then
+        FPS = FrameCounter
+        FrameTimer = tick()
+        FrameCounter = 0
+    end
+    Library:SetWatermark(('Apex Admin | %s fps | %s ms'):format(
+        math.floor(FPS),
+        math.floor(game:GetService('Stats').Network.ServerStatsItem['Data Ping']:GetValue())
+    ))
+end)
+
+-- ==========================================
+-- TABS
+-- ==========================================
+local PlayerTab = Window:AddTab("Player", "user", "Character & Visuals")
+local TeleportTab = Window:AddTab("Teleports", "map-pin", "Quick teleport locations")
+local SettingsTab = Window:AddTab("Settings", "settings", "UI and Script settings")
+
+-- ==========================================
+-- PLAYER TAB
+-- ==========================================
+local PlayerLeftBox = PlayerTab:AddLeftGroupbox("Movement & Physics", "move")
+local PlayerRightBox = PlayerTab:AddRightGroupbox("Visuals & ESP", "eye")
+
+-- [WALKSPEED]
+local WalkspeedToggle = PlayerLeftBox:AddToggle("Walkspeed", { Text = "Custom Walkspeed", Default = false })
+local WalkspeedDepBox = PlayerLeftBox:AddDependencyBox()
+WalkspeedDepBox:AddSlider("WalkspeedSlider", {
+    Text = "Speed Value", Default = 16, Min = 16, Max = 500, Rounding = 0, Suffix = " studs/s",
+    Callback = function(val) local hum = getHumanoid(); if WalkspeedToggle.Value and hum then hum.WalkSpeed = val end end
+})
+WalkspeedDepBox:SetupDependencies({ { WalkspeedToggle, true } })
+WalkspeedToggle:OnChanged(function(val) local hum = getHumanoid(); if hum then hum.WalkSpeed = val and WalkspeedDepBox.Options.WalkspeedSlider.Value or 16 end end)
+
+-- [JUMPPOWER]
+local JumppowerToggle = PlayerLeftBox:AddToggle("Jumppower", { Text = "Custom Jumppower", Default = false })
+PlayerLeftBox:AddSlider("JumppowerSlider", {
+    Text = "Jump Power", Default = 50, Min = 0, Max = 300, Rounding = 0, Suffix = " studs",
+    Callback = function(val) local hum = getHumanoid(); if JumppowerToggle.Value and hum then hum.UseJumpPower = true; hum.JumpPower = val end end
+})
+JumppowerToggle:OnChanged(function(val)
+    local hum = getHumanoid()
+    if hum then hum.UseJumpPower = val; if val then hum.JumpPower = PlayerLeftBox.Options.JumppowerSlider.Value else hum.JumpPower = 50 end end
+end)
+
+-- [INFINITE JUMP]
+local InfiniteJumpToggle = PlayerLeftBox:AddToggle("InfiniteJump", { Text = "Infinite Jump", Default = false, Tooltip = "Jump as many times as you want in mid-air" })
+local jumpConn
+InfiniteJumpToggle:OnChanged(function(val)
+    if val then
+        jumpConn = UserInputService.JumpRequest:Connect(function()
+            local hum = getHumanoid()
+            if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+        end)
+    else
+        if jumpConn then jumpConn:Disconnect() jumpConn = nil end
+    end
+end)
+
+-- [FLY]
+local FlyToggle = PlayerLeftBox:AddToggle("Fly", { Text = "Flight Mode", Default = false })
+FlyToggle:AddKeyPicker("FlyKey", { Default = "F", Mode = "Toggle", Text = "Fly Toggle", SyncToggleState = true })
+local FlyDepBox = PlayerLeftBox:AddDependencyBox()
+local FlySpeed = 50
+FlyDepBox:AddSlider("FlySpeedSlider", { Text = "Fly Speed", Default = 50, Min = 10, Max = 500, Rounding = 0, Callback = function(val) FlySpeed = val end })
+FlyDepBox:SetupDependencies({ { FlyToggle, true } })
+
+local bodyVel, bodyGyro
+local function startFly()
+    local hrp = getHRP()
+    if not hrp then return end
+    bodyVel = Instance.new("BodyVelocity", hrp); bodyVel.MaxForce = Vector3.new(math.huge,math.huge,math.huge); bodyVel.Velocity = Vector3.new(0,0,0)
+    bodyGyro = Instance.new("BodyGyro", hrp); bodyGyro.MaxTorque = Vector3.new(math.huge,math.huge,math.huge); bodyGyro.P = 9e4; bodyGyro.CFrame = hrp.CFrame
+end
+local function stopFly() if bodyVel then bodyVel:Destroy() bodyVel = nil end; if bodyGyro then bodyGyro:Destroy() bodyGyro = nil end end
+FlyToggle:OnChanged(function(val) if val then startFly() else stopFly() end end)
+LocalPlayer.CharacterAdded:Connect(function() if FlyToggle.Value then stopFly(); task.wait(0.2); startFly() end end)
+
+RunService.RenderStepped:Connect(function()
+    local hrp = getHRP()
+    if FlyToggle.Value and bodyVel and bodyGyro and hrp then
+        local camera = workspace.CurrentCamera
+        bodyGyro.CFrame = camera.CFrame
+        local direction = Vector3.new(0, 0, 0)
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then direction = direction + camera.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then direction = direction - camera.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then direction = direction - camera.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then direction = direction + camera.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then direction = direction + Vector3.new(0, 1, 0) end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then direction = direction - Vector3.new(0, 1, 0) end
+        bodyVel.Velocity = direction * FlySpeed
+    end
+end)
+
+-- [NOCLIP]
+local NoclipToggle = PlayerLeftBox:AddToggle("Noclip", { Text = "Noclip", Default = false })
+local noclipConn
+local function startNoclip()
+    local char = getChar()
+    if not char then return end
+    for _, part in pairs(char:GetDescendants()) do if part:IsA("BasePart") then part.CanCollide = false end end
+    if noclipConn then noclipConn:Disconnect() end
+    noclipConn = char.DescendantAdded:Connect(function(desc) if desc:IsA("BasePart") then task.spawn(function() desc.CanCollide = false end) end end)
+end
+local function stopNoclip()
+    if noclipConn then noclipConn:Disconnect() noclipConn = nil end
+    local char = getChar()
+    if char then for _, part in pairs(char:GetDescendants()) do if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then part.CanCollide = true end end end
+end
+NoclipToggle:OnChanged(function(val) if val then startNoclip() else stopNoclip() end end)
+LocalPlayer.CharacterAdded:Connect(function() if NoclipToggle.Value then task.wait(0.2); startNoclip() end end)
+RunService.Stepped:Connect(function()
+    if NoclipToggle.Value then
+        local char = getChar()
+        if char then for _, part in pairs(char:GetDescendants()) do if part:IsA("BasePart") then part.CanCollide = false end end end
+    end
+end)
+
+-- [GOD MODE - Kill Brick Protection]
+local GodModeToggle = PlayerLeftBox:AddToggle("GodMode", { Text = "God Mode", Default = false, Tooltip = "Prevents kill bricks and hazards from hurting you" })
+local killBrickConnections = {}
+
+local function protectFromKillBricks()
+    local char = getChar()
+    if not char then return end
+    for _, part in pairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then part.CanTouch = false end
+    end
+    if killBrickConnections.charAdded then killBrickConnections.charAdded:Disconnect() end
+    killBrickConnections.charAdded = char.DescendantAdded:Connect(function(desc)
+        if desc:IsA("BasePart") then desc.CanTouch = false end
+    end)
+end
+
+local function unprotectFromKillBricks()
+    local char = getChar()
+    if char then
+        for _, part in pairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then part.CanTouch = true end
+        end
+    end
+    if killBrickConnections.charAdded then killBrickConnections.charAdded:Disconnect(); killBrickConnections.charAdded = nil end
+end
+
+GodModeToggle:OnChanged(function(val)
+    if val then protectFromKillBricks() else unprotectFromKillBricks() end
+end)
+LocalPlayer.CharacterAdded:Connect(function() if GodModeToggle.Value then task.wait(0.2); protectFromKillBricks() end end)
+
+-- [DISABLE VOID]
+local DisableVoidToggle = PlayerLeftBox:AddToggle("DisableVoid", { Text = "Disable Void / Kill Plane", Default = false, Tooltip = "Prevents Roblox from killing you when you fall out of the map" })
+DisableVoidToggle:OnChanged(function(val)
+    if val then workspace.FallenPartsDestroyHeight = -math.huge
+    else workspace.FallenPartsDestroyHeight = -500 end
+end)
+
+PlayerLeftBox:AddDivider()
+PlayerLeftBox:AddLabel("Character Scaling")
+
+-- [SIZE CHANGER]
+local SizeSlider = PlayerLeftBox:AddSlider("CharSize", {
+    Text = "Character Size", Default = 1, Min = 0.1, Max = 5, Rounding = 1, Suffix = "x", Tooltip = "Makes you Giant or Tiny",
+    Callback = function(val)
+        local hum = getHumanoid()
+        if hum and hum:FindFirstChildOfClass("HumanoidDescription") then
+            local desc = hum:GetAppliedDescription()
+            desc.HeadScale = val; desc.BodyDepthScale = val; desc.BodyHeightScale = val; desc.BodyWidthScale = val
+            hum:ApplyDescription(desc)
+        end
+    end
+})
+LocalPlayer.CharacterAdded:Connect(function()
+    if SizeSlider.Value ~= 1 then task.wait(0.5); SizeSlider:SetValue(SizeSlider.Value) end
+end)
+
+-- ==========================================
+-- ESP SYSTEM
+-- ==========================================
+local ESPColor = Color3.fromRGB(255, 0, 0)
+ESPLibrary:SetTextSize(22)
+ESPLibrary:SetFadeTime(0.5)
+ESPLibrary:SetShowDistance(true) 
+ESPLibrary:SetDistanceSizeRatio(0.8) 
+
+local ESPToggle = PlayerRightBox:AddToggle("ESP", { Text = "Player ESP", Default = false })
+ESPToggle:AddColorPicker("ESPColor", {
+    Default = ESPColor, Title = "ESP Highlight Color",
+    Callback = function(val)
+        ESPColor = val
+        for _, p in pairs(Players:GetPlayers()) do if p ~= LocalPlayer and p.Character then ESPLibrary:UpdateObjectColor(p.Character, val) end end
+    end
+})
+
+local function applyESPToPlayer(p)
+    if p ~= LocalPlayer and p.Character and ESPToggle.Value then ESPLibrary:AddESP({ Object = p.Character, Text = p.Name, Color = ESPColor }) end
+end
+ESPToggle:OnChanged(function(val)
+    if val then 
+        ESPLibrary:SetShowDistance(true); ESPLibrary:SetDistanceSizeRatio(0.8)
+        for _, p in pairs(Players:GetPlayers()) do applyESPToPlayer(p) end
+    else 
+        for _, p in pairs(Players:GetPlayers()) do if p.Character then ESPLibrary:RemoveESP(p.Character) end end 
+    end
+end)
+Players.PlayerAdded:Connect(function(p) p.CharacterAdded:Connect(function() task.wait(1); applyESPToPlayer(p) end) end)
+Players.PlayerRemoving:Connect(function(p) if p.Character then ESPLibrary:RemoveESP(p.Character) end end)
+for _, p in pairs(Players:GetPlayers()) do if p.Character then p.CharacterAdded:Connect(function() task.wait(1); applyESPToPlayer(p) end) end end
+
+PlayerRightBox:AddDivider()
+PlayerRightBox:AddLabel("ESP Configuration")
+PlayerRightBox:AddToggle("ESPTracers", { Text = "Tracers", Default = false, Callback = function(val) ESPLibrary:SetTracers(val) end })
+PlayerRightBox:AddDropdown("TracerOrigin", { Values = {"Bottom", "Top", "Center", "Mouse"}, Default = 1, Text = "Tracer Origin", Callback = function(val) ESPLibrary:SetTracerOrigin(val) end })
+PlayerRightBox:AddToggle("ESPArrows", { Text = "Off-screen Arrows", Default = false, Callback = function(val) ESPLibrary:SetArrows(val) end })
+
+PlayerRightBox:AddToggle("ESPDistance", { 
+    Text = "Show Distance (Studs)", Default = true, Tooltip = "Shows how many studs away the player is", 
+    Callback = function(val) ESPLibrary:SetShowDistance(val); if val then ESPLibrary:SetDistanceSizeRatio(0.8) end end 
+})
+PlayerRightBox:AddSlider("ESPDistanceRatio", {
+    Text = "Distance Text Size", Default = 0.8, Min = 0.1, Max = 2, Rounding = 1, Suffix = "x", 
+    Callback = function(val) ESPLibrary:SetDistanceSizeRatio(val) end
+})
+
+PlayerRightBox:AddToggle("ESPRainbow", { Text = "Rainbow Mode", Default = false, Callback = function(val) ESPLibrary:SetRainbow(val) end })
+PlayerRightBox:AddSlider("ESPTextSize", { Text = "Text Size", Default = 22, Min = 10, Max = 50, Rounding = 0, Callback = function(val) ESPLibrary:SetTextSize(val) end })
+PlayerRightBox:AddSlider("ESPFillTrans", { Text = "Fill Transparency", Default = 0.5, Min = 0, Max = 1, Rounding = 2, Callback = function(val) ESPLibrary:SetFillTransparency(val) end })
+
+-- ==========================================
+-- TELEPORT TAB
+-- ==========================================
+local TeleportLeftBox = TeleportTab:AddLeftGroupbox("Character Teleports", "users")
+local TeleportRightBox = TeleportTab:AddRightGroupbox("Quick Locations", "map")
+
+local PlayerDropdown = TeleportLeftBox:AddDropdown("TargetPlayer", { SpecialType = "Player", Text = "Select Player", Tooltip = "Choose a player to teleport to", ExcludeLocalPlayer = true })
+
+local function getTargetPlayer()
+    local targetValue = PlayerDropdown.Value
+    if not targetValue or targetValue == "---" then return nil end
+    if typeof(targetValue) == "Instance" and targetValue:IsA("Player") then return targetValue end
+    if type(targetValue) == "string" then
+        local targetPlayer = Players:FindFirstChild(targetValue)
+        if targetPlayer and targetPlayer:IsA("Player") then return targetPlayer end
+        for _, player in pairs(Players:GetPlayers()) do if player.Name:lower() == targetValue:lower() then return player end end
+    end
+    return nil
+end
+
+TeleportLeftBox:AddButton({
+    Text = "Teleport to Player", Func = function()
+        local hrp = getHRP()
+        if not hrp then Library:Notify({Title = "Error", Description = "You don't have a character!", Time = 2}); return end
+        local targetPlayer = getTargetPlayer()
+        if not targetPlayer then Library:Notify({Title = "Error", Description = "No player selected", Time = 2}); return end
+        if not targetPlayer.Character then Library:Notify({Title = "Error", Description = targetPlayer.Name .. " has no character", Time = 2}); return end
+        local targetHRP = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if not targetHRP then Library:Notify({Title = "Error", Description = "Target has no HumanoidRootPart", Time = 2}); return end
+        hrp.CFrame = targetHRP.CFrame * CFrame.new(0, 0, -5) 
+        Library:Notify({Title = "Teleported", Description = "Moved to " .. targetPlayer.Name, Time = 2})
+    end, DoubleClick = true
+})
+
+TeleportLeftBox:AddDivider()
+TeleportLeftBox:AddButton({
+    Text = "Teleport to Mouse", Func = function()
+        local hrp = getHRP()
+        if not hrp then return end
+        local mouse = LocalPlayer:GetMouse()
+        if mouse.Hit then hrp.CFrame = mouse.Hit + Vector3.new(0, 3, 0) end
+    end
+})
+
+local Locations = {"Spawn", "Top of Map", "Admin Room", "Cashier"}
+TeleportRightBox:AddDropdown("QuickLoc", {
+    Values = Locations, Default = 1, Text = "Preset Locations",
+    Callback = function(val)
+        local hrp = getHRP()
+        if not hrp then return end
+        local cf = CFrame.new(0, 50, 0) 
+        if val == "Spawn" then cf = CFrame.new(0, 10, 0) elseif val == "Top of Map" then cf = CFrame.new(0, 500, 0) end
+        hrp.CFrame = cf
+    end
+})
+
+-- ==========================================
+-- SETTINGS TAB
+-- ==========================================
+local SettingsLeftBox = SettingsTab:AddLeftTabbox("Configuration")
+local GeneralTab = SettingsLeftBox:AddTab("General")
+local KeybindsTab = SettingsLeftBox:AddTab("Keybinds")
+local UITab = SettingsLeftBox:AddTab("UI Tweaks")
+local SettingsRightBox = SettingsTab:AddRightGroupbox("Server & Script Info", "info")
+
+GeneralTab:AddToggle("AntiAFK", { Text = "Anti-AFK", Default = true })
+GeneralTab:AddSlider("FOVSlider", {
+    Text = "Field of View", Default = 70, Min = 30, Max = 120, Rounding = 0, Suffix = "°",
+    Callback = function(val) workspace.CurrentCamera.FieldOfView = val end
+})
+
+KeybindsTab:AddLabel("UI Keybinds")
+KeybindsTab:AddDivider()
+local ToggleUIKeybind = KeybindsTab:AddToggle("ToggleUIKey", { Text = "Toggle UI", Default = true })
+ToggleUIKeybind:AddKeyPicker("ToggleUIPicker", {
+    Default = "RightControl", Mode = "Toggle", Text = "Toggle UI Menu", SyncToggleState = true,
+    Callback = function(val) Library:Toggle(val) end
+})
+KeybindsTab:AddLabel("Feature Keybinds")
+KeybindsTab:AddDivider()
+KeybindsTab:AddLabel("• Fly: F (Toggle)")
+KeybindsTab:AddLabel("• UI Toggle: RightControl")
+
+-- [UI TWEAKS]
+UITab:AddToggle("CustomCursor", { 
+    Text = "Custom Cursor", 
+    Default = false, 
+    Callback = function(val) Library.ShowCustomCursor = val end 
+})
+UITab:AddSlider("UIScale", {
+    Text = "UI Scale", Default = 100, Min = 75, Max = 150, Rounding = 0, Suffix = "%",
+    Callback = function(val) Library:SetDPIScale(val) end
+})
+
+-- [SERVER INFO & COPY UTILITIES]
+SettingsRightBox:AddLabel("Server Information:")
+SettingsRightBox:AddDivider()
+SettingsRightBox:AddLabel("Place ID: " .. game.PlaceId)
+SettingsRightBox:AddLabel("Job ID: " .. game.JobId:sub(1, 8) .. "...")
+SettingsRightBox:AddLabel("Players: " .. #Players:GetPlayers())
+SettingsRightBox:AddDivider()
+
+SettingsRightBox:AddLabel("Copy Utilities:")
+SettingsRightBox:AddButton({
+    Text = "Copy Place ID",
+    Func = function() 
+        if setclipboard then setclipboard(tostring(game.PlaceId)) Library:Notify({Title = "Copied!", Description = "Place ID copied to clipboard.", Time = 2}) 
+        else Library:Notify({Title = "Error", Description = "Executor doesn't support clipboard!", Time = 2}) end
+    end
+})
+SettingsRightBox:AddButton({
+    Text = "Copy Job ID",
+    Func = function() 
+        if setclipboard then setclipboard(tostring(game.JobId)) Library:Notify({Title = "Copied!", Description = "Job ID copied to clipboard.", Time = 2}) 
+        else Library:Notify({Title = "Error", Description = "Executor doesn't support clipboard!", Time = 2}) end
+    end
+})
+SettingsRightBox:AddButton({
+    Text = "Copy User ID",
+    Func = function() 
+        if setclipboard then setclipboard(tostring(LocalPlayer.UserId)) Library:Notify({Title = "Copied!", Description = "User ID copied to clipboard.", Time = 2}) 
+        else Library:Notify({Title = "Error", Description = "Executor doesn't support clipboard!", Time = 2}) end
+    end
+})
+
+SettingsRightBox:AddDivider()
+SettingsRightBox:AddButton({
+    Text = "Destroy UI & ESP",
+    Func = function() ESPLibrary:Unload(); Library:Unload() end,
+    DoubleClick = true, Risky = true
+})
+
+-- ==========================================
+-- INITIAL NOTIFICATION
+-- ==========================================
+Library:Notify({
+    Title = "Apex Admin Loaded",
+    Description = "v3.1.0 | Mobile buttons moved to top-left!",
+    Time = 3
+})
