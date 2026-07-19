@@ -15,7 +15,7 @@ local function getHumanoid() local c = getChar() return c and c:FindFirstChildOf
 -- 3. Create the Main Window
 local Window = Library:CreateWindow({
     Title = "Apex Admin",
-    Footer = "v3.5.0 | Fly Fixed",
+    Footer = "v3.6.0 | SpinBot & Clean Keybinds",
     Icon = "shield",
     ToggleKeybind = Enum.KeyCode.RightControl,
     Center = true,
@@ -93,60 +93,37 @@ InfiniteJumpToggle:OnChanged(function(val)
     end
 end)
 
--- ==========================================
--- [FLY] - EXACTLY MATCHING YOUR FlyScript.lua LOGIC
--- ==========================================
+-- [FLY]
 local FlyToggle = PlayerLeftBox:AddToggle("Fly", { Text = "Flight Mode", Default = false })
 FlyToggle:AddKeyPicker("FlyKey", { Default = "F", Mode = "Toggle", Text = "Fly Toggle", SyncToggleState = true })
-
 local FlyDepBox = PlayerLeftBox:AddDependencyBox()
 local FLY_SPEED = 50
 FlyDepBox:AddSlider("FlySpeedSlider", { Text = "Fly Speed", Default = 50, Min = 10, Max = 500, Rounding = 0, Callback = function(val) FLY_SPEED = val end })
-
--- Added for mobile users since we removed the custom "Down" GUI button
 local DescendToggle = FlyDepBox:AddToggle("FlyDescend", { Text = "Fly Down (Mobile)", Default = false })
-
 FlyDepBox:SetupDependencies({ { FlyToggle, true } })
 
--- Core fly variables
 local flying = false
 local bv, bg
 local descendHeld = false
 
 local function startFly()
-    if flying then return end -- Prevents duplicate physics instances
+    if flying then return end
     local char = LocalPlayer.Character
     if not char then return end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     local humanoid = char:FindFirstChildOfClass("Humanoid")
     if not hrp or not humanoid then return end
-
     flying = true
     humanoid.PlatformStand = true
-
-    bv = Instance.new("BodyVelocity")
-    bv.Name = "FlyBodyVelocity"
-    bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-    bv.Velocity = Vector3.new(0, 0, 0)
-    bv.P = 1250
-    bv.Parent = hrp
-
-    bg = Instance.new("BodyGyro")
-    bg.Name = "FlyBodyGyro"
-    bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-    bg.P = 3000
-    bg.D = 100
-    bg.CFrame = hrp.CFrame
-    bg.Parent = hrp
+    bv = Instance.new("BodyVelocity"); bv.Name = "FlyBodyVelocity"; bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge); bv.Velocity = Vector3.new(0, 0, 0); bv.P = 1250; bv.Parent = hrp
+    bg = Instance.new("BodyGyro"); bg.Name = "FlyBodyGyro"; bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge); bg.P = 3000; bg.D = 100; bg.CFrame = hrp.CFrame; bg.Parent = hrp
 end
 
 local function stopFly()
     if not flying then return end
     flying = false
-
     if bv then bv:Destroy(); bv = nil end
     if bg then bg:Destroy(); bg = nil end
-
     local char = LocalPlayer.Character
     if char then
         local humanoid = char:FindFirstChildOfClass("Humanoid")
@@ -154,12 +131,8 @@ local function stopFly()
     end
 end
 
--- Sync Obsidian Toggle
-FlyToggle:OnChanged(function(val)
-    if val then startFly() else stopFly() end
-end)
+FlyToggle:OnChanged(function(val) if val then startFly() else stopFly() end end)
 
--- PC Input for Descend (LeftShift)
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
     if input.KeyCode == Enum.KeyCode.LeftShift then descendHeld = true end
@@ -168,7 +141,6 @@ UserInputService.InputEnded:Connect(function(input, gameProcessed)
     if input.KeyCode == Enum.KeyCode.LeftShift then descendHeld = false end
 end)
 
--- Movement Loop (Faithful to original script)
 RunService.RenderStepped:Connect(function()
     if not flying then return end
     local char = LocalPlayer.Character
@@ -179,7 +151,6 @@ RunService.RenderStepped:Connect(function()
 
     local camera = workspace.CurrentCamera
     local camCFrame = camera.CFrame
-
     local moveDir = humanoid.MoveDirection
     local velocity = Vector3.new(0, 0, 0)
 
@@ -189,33 +160,23 @@ RunService.RenderStepped:Connect(function()
         local forwardAmount = moveDir:Dot(camCFrame.LookVector)
         local rightAmount = moveDir:Dot(camCFrame.RightVector)
         velocity = (camForward * forwardAmount + camRight * rightAmount)
-        if velocity.Magnitude > 0 then
-            velocity = velocity.Unit * FLY_SPEED
-        end
+        if velocity.Magnitude > 0 then velocity = velocity.Unit * FLY_SPEED end
     end
 
-    -- Vertical control (Jump for Up, Shift/Obsidian Toggle for Down)
-    if humanoid.Jump then
-        velocity = velocity + Vector3.new(0, FLY_SPEED, 0)
-        humanoid.Jump = false
-    end
-
-    if descendHeld or (DescendToggle and DescendToggle.Value) then
-        velocity = velocity - Vector3.new(0, FLY_SPEED, 0)
-    end
+    if humanoid.Jump then velocity = velocity + Vector3.new(0, FLY_SPEED, 0); humanoid.Jump = false end
+    if descendHeld or (DescendToggle and DescendToggle.Value) then velocity = velocity - Vector3.new(0, FLY_SPEED, 0) end
 
     bv.Velocity = velocity
     bg.CFrame = camCFrame
 end)
 
--- Cleanup on respawn
-LocalPlayer.CharacterAdded:Connect(function()
-    flying = false
-    bv = nil
-    bg = nil
-    descendHeld = false
-end)
--- ==========================================
+LocalPlayer.CharacterAdded:Connect(function() flying = false; bv = nil; bg = nil; descendHeld = false end)
+
+-- [SPINBOT] - NEW!
+local SpinBotToggle = PlayerLeftBox:AddToggle("SpinBot", { Text = "SpinBot", Default = false, Tooltip = "Makes your character spin rapidly" })
+local SpinBotSlider = PlayerLeftBox:AddSlider("SpinBotSpeed", {
+    Text = "Spin Speed", Default = 50, Min = 1, Max = 100, Rounding = 0, Suffix = " deg", Tooltip = "How fast your character spins"
+})
 
 -- [NOCLIP]
 local NoclipToggle = PlayerLeftBox:AddToggle("Noclip", { Text = "Noclip", Default = false })
@@ -234,12 +195,6 @@ local function stopNoclip()
 end
 NoclipToggle:OnChanged(function(val) if val then startNoclip() else stopNoclip() end end)
 LocalPlayer.CharacterAdded:Connect(function() if NoclipToggle.Value then task.wait(0.2); startNoclip() end end)
-RunService.Stepped:Connect(function()
-    if NoclipToggle.Value then
-        local char = getChar()
-        if char then for _, part in pairs(char:GetDescendants()) do if part:IsA("BasePart") then part.CanCollide = false end end end
-    end
-end)
 
 -- [GOD MODE]
 local GodModeToggle = PlayerLeftBox:AddToggle("GodMode", { Text = "God Mode", Default = false, Tooltip = "Prevents kill bricks and hazards from hurting you" })
@@ -265,32 +220,13 @@ local voidConnection
 local function disableVoid()
     workspace.FallenPartsDestroyHeight = -math.huge
     if voidConnection then voidConnection:Disconnect() end
-    voidConnection = RunService.Heartbeat:Connect(function()
-        if workspace.FallenPartsDestroyHeight > -10000 then workspace.FallenPartsDestroyHeight = -math.huge end
-    end)
+    voidConnection = RunService.Heartbeat:Connect(function() if workspace.FallenPartsDestroyHeight > -10000 then workspace.FallenPartsDestroyHeight = -math.huge end end)
 end
 local function enableVoid()
     if voidConnection then voidConnection:Disconnect(); voidConnection = nil end
     workspace.FallenPartsDestroyHeight = -500
 end
 DisableVoidToggle:OnChanged(function(val) if val then disableVoid() else enableVoid() end end)
-
-PlayerLeftBox:AddDivider()
-PlayerLeftBox:AddLabel("Character Scaling")
-
--- [SIZE CHANGER]
-local SizeSlider = PlayerLeftBox:AddSlider("CharSize", {
-    Text = "Character Size", Default = 1, Min = 0.1, Max = 5, Rounding = 1, Suffix = "x", Tooltip = "Makes you Giant or Tiny",
-    Callback = function(val)
-        local hum = getHumanoid()
-        if hum and hum:FindFirstChildOfClass("HumanoidDescription") then
-            local desc = hum:GetAppliedDescription()
-            desc.HeadScale = val; desc.BodyDepthScale = val; desc.BodyHeightScale = val; desc.BodyWidthScale = val
-            hum:ApplyDescription(desc)
-        end
-    end
-})
-LocalPlayer.CharacterAdded:Connect(function() if SizeSlider.Value ~= 1 then task.wait(0.5); SizeSlider:SetValue(SizeSlider.Value) end end)
 
 -- ==========================================
 -- ESP SYSTEM
@@ -330,16 +266,8 @@ PlayerRightBox:AddLabel("ESP Configuration")
 PlayerRightBox:AddToggle("ESPTracers", { Text = "Tracers", Default = false, Callback = function(val) ESPLibrary:SetTracers(val) end })
 PlayerRightBox:AddDropdown("TracerOrigin", { Values = {"Bottom", "Top", "Center", "Mouse"}, Default = 1, Text = "Tracer Origin", Callback = function(val) ESPLibrary:SetTracerOrigin(val) end })
 PlayerRightBox:AddToggle("ESPArrows", { Text = "Off-screen Arrows", Default = false, Callback = function(val) ESPLibrary:SetArrows(val) end })
-
-PlayerRightBox:AddToggle("ESPDistance", { 
-    Text = "Show Distance (Studs)", Default = true, Tooltip = "Shows how many studs away the player is", 
-    Callback = function(val) ESPLibrary:SetShowDistance(val); if val then ESPLibrary:SetDistanceSizeRatio(0.8) end end 
-})
-PlayerRightBox:AddSlider("ESPDistanceRatio", {
-    Text = "Distance Text Size", Default = 0.8, Min = 0.1, Max = 2, Rounding = 1, Suffix = "x", 
-    Callback = function(val) ESPLibrary:SetDistanceSizeRatio(val) end
-})
-
+PlayerRightBox:AddToggle("ESPDistance", { Text = "Show Distance (Studs)", Default = true, Tooltip = "Shows how many studs away the player is", Callback = function(val) ESPLibrary:SetShowDistance(val); if val then ESPLibrary:SetDistanceSizeRatio(0.8) end end })
+PlayerRightBox:AddSlider("ESPDistanceRatio", { Text = "Distance Text Size", Default = 0.8, Min = 0.1, Max = 2, Rounding = 1, Suffix = "x", Callback = function(val) ESPLibrary:SetDistanceSizeRatio(val) end })
 PlayerRightBox:AddToggle("ESPRainbow", { Text = "Rainbow Mode", Default = false, Callback = function(val) ESPLibrary:SetRainbow(val) end })
 PlayerRightBox:AddSlider("ESPTextSize", { Text = "Text Size", Default = 22, Min = 10, Max = 50, Rounding = 0, Callback = function(val) ESPLibrary:SetTextSize(val) end })
 PlayerRightBox:AddSlider("ESPFillTrans", { Text = "Fill Transparency", Default = 0.5, Min = 0, Max = 1, Rounding = 2, Callback = function(val) ESPLibrary:SetFillTransparency(val) end })
@@ -415,19 +343,21 @@ GeneralTab:AddSlider("FOVSlider", {
     Callback = function(val) workspace.CurrentCamera.FieldOfView = val end
 })
 
+-- [KEYBINDS] - Toggle hidden, only keypicker shows!
 KeybindsTab:AddLabel("UI Keybinds")
 KeybindsTab:AddDivider()
 local ToggleUIKeybind = KeybindsTab:AddToggle("ToggleUIKey", { Text = "Toggle UI", Default = true })
+ToggleUIKeybind:SetVisible(false) -- HIDES THE TOGGLE!
 ToggleUIKeybind:AddKeyPicker("ToggleUIPicker", {
     Default = "RightControl", Mode = "Toggle", Text = "Toggle UI Menu", SyncToggleState = true,
     Callback = function(val) Library:Toggle(val) end
 })
+
 KeybindsTab:AddLabel("Feature Keybinds")
 KeybindsTab:AddDivider()
 KeybindsTab:AddLabel("• Fly: F (Toggle)")
 KeybindsTab:AddLabel("• Fly Ascend: Jump Button")
 KeybindsTab:AddLabel("• Fly Descend: LeftShift (PC) or Toggle (Mobile)")
-KeybindsTab:AddLabel("• UI Toggle: RightControl")
 
 UITab:AddToggle("CustomCursor", { Text = "Custom Cursor", Default = false, Callback = function(val) Library.ShowCustomCursor = val end })
 UITab:AddSlider("UIScale", {
@@ -463,4 +393,31 @@ SettingsRightBox:AddButton({
     DoubleClick = true, Risky = true
 })
 
-Library:Notify({Title = "Apex Admin Loaded", Description = "v3.5.0 | Fly completely fixed!", Time = 3})
+-- ==========================================
+-- MAIN RENDER LOOP (Handles SpinBot & Noclip)
+-- ==========================================
+RunService.RenderStepped:Connect(function()
+    -- SpinBot Logic
+    if SpinBotToggle.Value then
+        local hrp = getHRP()
+        if hrp then
+            -- Multiply by 5 to make the slider feel faster and more responsive
+            hrp.CFrame = hrp.CFrame * CFrame.Angles(0, math.rad(SpinBotSlider.Value * 5), 0)
+        end
+    end
+
+    -- Noclip Logic
+    if NoclipToggle.Value then
+        local char = getChar()
+        if char then 
+            for _, part in pairs(char:GetDescendants()) do 
+                if part:IsA("BasePart") then part.CanCollide = false end 
+            end 
+        end
+    end
+end)
+
+-- ==========================================
+-- INITIAL NOTIFICATION
+-- ==========================================
+Library:Notify({Title = "Apex Admin Loaded", Description = "v3.6.0 | SpinBot added & UI cleaned!", Time = 3})
