@@ -15,7 +15,7 @@ local function getHumanoid() local c = getChar() return c and c:FindFirstChildOf
 -- 3. Create the Main Window
 local Window = Library:CreateWindow({
     Title = "Apex Admin",
-    Footer = "v3.5.0 |    Fly Fixed",
+    Footer = "v3.5.0 | Fly Fixed",
     Icon = "shield",
     ToggleKeybind = Enum.KeyCode.RightControl,
     Center = true,
