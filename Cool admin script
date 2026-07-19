@@ -12,22 +12,22 @@ local function getChar() return LocalPlayer.Character end
 local function getHRP() local c = getChar() return c and c:FindFirstChild("HumanoidRootPart") end
 local function getHumanoid() local c = getChar() return c and c:FindFirstChildOfClass("Humanoid") end
 
--- 3. Create the Main Window (Mobile buttons on Left, Watermark top-left by default)
+-- 3. Create the Main Window
 local Window = Library:CreateWindow({
     Title = "Apex Admin",
-    Footer = "v3.1.0 | Mobile Left & Watermark Top-Left",
+    Footer = "v3.5.0 | Fly Fixed",
     Icon = "shield",
     ToggleKeybind = Enum.KeyCode.RightControl,
     Center = true,
     AutoShow = true,
     NotifySide = "Right",
-    ShowCustomCursor = false, -- Custom cursor off by default
-    MobileButtonsSide = "Left" -- Moved to top-left area below Roblox icon
+    ShowCustomCursor = false,
+    MobileButtonsSide = "Left"
 })
 
 Library.ShowToggleFrameInKeybinds = true
 
--- 4. Setup Live Watermark (Top-Left by default in Obsidian)
+-- 4. Setup Live Watermark
 Library:SetWatermarkVisibility(true)
 local FrameTimer = tick()
 local FrameCounter = 0
@@ -93,40 +93,129 @@ InfiniteJumpToggle:OnChanged(function(val)
     end
 end)
 
--- [FLY]
+-- ==========================================
+-- [FLY] - EXACTLY MATCHING YOUR FlyScript.lua LOGIC
+-- ==========================================
 local FlyToggle = PlayerLeftBox:AddToggle("Fly", { Text = "Flight Mode", Default = false })
 FlyToggle:AddKeyPicker("FlyKey", { Default = "F", Mode = "Toggle", Text = "Fly Toggle", SyncToggleState = true })
+
 local FlyDepBox = PlayerLeftBox:AddDependencyBox()
-local FlySpeed = 50
-FlyDepBox:AddSlider("FlySpeedSlider", { Text = "Fly Speed", Default = 50, Min = 10, Max = 500, Rounding = 0, Callback = function(val) FlySpeed = val end })
+local FLY_SPEED = 50
+FlyDepBox:AddSlider("FlySpeedSlider", { Text = "Fly Speed", Default = 50, Min = 10, Max = 500, Rounding = 0, Callback = function(val) FLY_SPEED = val end })
+
+-- Added for mobile users since we removed the custom "Down" GUI button
+local DescendToggle = FlyDepBox:AddToggle("FlyDescend", { Text = "Fly Down (Mobile)", Default = false })
+
 FlyDepBox:SetupDependencies({ { FlyToggle, true } })
 
-local bodyVel, bodyGyro
-local function startFly()
-    local hrp = getHRP()
-    if not hrp then return end
-    bodyVel = Instance.new("BodyVelocity", hrp); bodyVel.MaxForce = Vector3.new(math.huge,math.huge,math.huge); bodyVel.Velocity = Vector3.new(0,0,0)
-    bodyGyro = Instance.new("BodyGyro", hrp); bodyGyro.MaxTorque = Vector3.new(math.huge,math.huge,math.huge); bodyGyro.P = 9e4; bodyGyro.CFrame = hrp.CFrame
-end
-local function stopFly() if bodyVel then bodyVel:Destroy() bodyVel = nil end; if bodyGyro then bodyGyro:Destroy() bodyGyro = nil end end
-FlyToggle:OnChanged(function(val) if val then startFly() else stopFly() end end)
-LocalPlayer.CharacterAdded:Connect(function() if FlyToggle.Value then stopFly(); task.wait(0.2); startFly() end end)
+-- Core fly variables
+local flying = false
+local bv, bg
+local descendHeld = false
 
-RunService.RenderStepped:Connect(function()
-    local hrp = getHRP()
-    if FlyToggle.Value and bodyVel and bodyGyro and hrp then
-        local camera = workspace.CurrentCamera
-        bodyGyro.CFrame = camera.CFrame
-        local direction = Vector3.new(0, 0, 0)
-        if UserInputService:IsKeyDown(Enum.KeyCode.W) then direction = direction + camera.CFrame.LookVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.S) then direction = direction - camera.CFrame.LookVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.A) then direction = direction - camera.CFrame.RightVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.D) then direction = direction + camera.CFrame.RightVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then direction = direction + Vector3.new(0, 1, 0) end
-        if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then direction = direction - Vector3.new(0, 1, 0) end
-        bodyVel.Velocity = direction * FlySpeed
+local function startFly()
+    if flying then return end -- Prevents duplicate physics instances
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not humanoid then return end
+
+    flying = true
+    humanoid.PlatformStand = true
+
+    bv = Instance.new("BodyVelocity")
+    bv.Name = "FlyBodyVelocity"
+    bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+    bv.Velocity = Vector3.new(0, 0, 0)
+    bv.P = 1250
+    bv.Parent = hrp
+
+    bg = Instance.new("BodyGyro")
+    bg.Name = "FlyBodyGyro"
+    bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+    bg.P = 3000
+    bg.D = 100
+    bg.CFrame = hrp.CFrame
+    bg.Parent = hrp
+end
+
+local function stopFly()
+    if not flying then return end
+    flying = false
+
+    if bv then bv:Destroy(); bv = nil end
+    if bg then bg:Destroy(); bg = nil end
+
+    local char = LocalPlayer.Character
+    if char then
+        local humanoid = char:FindFirstChildOfClass("Humanoid")
+        if humanoid then humanoid.PlatformStand = false end
     end
+end
+
+-- Sync Obsidian Toggle
+FlyToggle:OnChanged(function(val)
+    if val then startFly() else stopFly() end
 end)
+
+-- PC Input for Descend (LeftShift)
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.LeftShift then descendHeld = true end
+end)
+UserInputService.InputEnded:Connect(function(input, gameProcessed)
+    if input.KeyCode == Enum.KeyCode.LeftShift then descendHeld = false end
+end)
+
+-- Movement Loop (Faithful to original script)
+RunService.RenderStepped:Connect(function()
+    if not flying then return end
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not humanoid or not bv or not bg then return end
+
+    local camera = workspace.CurrentCamera
+    local camCFrame = camera.CFrame
+
+    local moveDir = humanoid.MoveDirection
+    local velocity = Vector3.new(0, 0, 0)
+
+    if moveDir.Magnitude > 0.05 then
+        local camForward = camCFrame.LookVector
+        local camRight = camCFrame.RightVector
+        local forwardAmount = moveDir:Dot(camCFrame.LookVector)
+        local rightAmount = moveDir:Dot(camCFrame.RightVector)
+        velocity = (camForward * forwardAmount + camRight * rightAmount)
+        if velocity.Magnitude > 0 then
+            velocity = velocity.Unit * FLY_SPEED
+        end
+    end
+
+    -- Vertical control (Jump for Up, Shift/Obsidian Toggle for Down)
+    if humanoid.Jump then
+        velocity = velocity + Vector3.new(0, FLY_SPEED, 0)
+        humanoid.Jump = false
+    end
+
+    if descendHeld or (DescendToggle and DescendToggle.Value) then
+        velocity = velocity - Vector3.new(0, FLY_SPEED, 0)
+    end
+
+    bv.Velocity = velocity
+    bg.CFrame = camCFrame
+end)
+
+-- Cleanup on respawn
+LocalPlayer.CharacterAdded:Connect(function()
+    flying = false
+    bv = nil
+    bg = nil
+    descendHeld = false
+end)
+-- ==========================================
 
 -- [NOCLIP]
 local NoclipToggle = PlayerLeftBox:AddToggle("Noclip", { Text = "Noclip", Default = false })
@@ -152,43 +241,39 @@ RunService.Stepped:Connect(function()
     end
 end)
 
--- [GOD MODE - Kill Brick Protection]
+-- [GOD MODE]
 local GodModeToggle = PlayerLeftBox:AddToggle("GodMode", { Text = "God Mode", Default = false, Tooltip = "Prevents kill bricks and hazards from hurting you" })
 local killBrickConnections = {}
-
 local function protectFromKillBricks()
     local char = getChar()
     if not char then return end
-    for _, part in pairs(char:GetDescendants()) do
-        if part:IsA("BasePart") then part.CanTouch = false end
-    end
+    for _, part in pairs(char:GetDescendants()) do if part:IsA("BasePart") then part.CanTouch = false end end
     if killBrickConnections.charAdded then killBrickConnections.charAdded:Disconnect() end
-    killBrickConnections.charAdded = char.DescendantAdded:Connect(function(desc)
-        if desc:IsA("BasePart") then desc.CanTouch = false end
-    end)
+    killBrickConnections.charAdded = char.DescendantAdded:Connect(function(desc) if desc:IsA("BasePart") then desc.CanTouch = false end end)
 end
-
 local function unprotectFromKillBricks()
     local char = getChar()
-    if char then
-        for _, part in pairs(char:GetDescendants()) do
-            if part:IsA("BasePart") then part.CanTouch = true end
-        end
-    end
+    if char then for _, part in pairs(char:GetDescendants()) do if part:IsA("BasePart") then part.CanTouch = true end end end
     if killBrickConnections.charAdded then killBrickConnections.charAdded:Disconnect(); killBrickConnections.charAdded = nil end
 end
-
-GodModeToggle:OnChanged(function(val)
-    if val then protectFromKillBricks() else unprotectFromKillBricks() end
-end)
+GodModeToggle:OnChanged(function(val) if val then protectFromKillBricks() else unprotectFromKillBricks() end end)
 LocalPlayer.CharacterAdded:Connect(function() if GodModeToggle.Value then task.wait(0.2); protectFromKillBricks() end end)
 
 -- [DISABLE VOID]
 local DisableVoidToggle = PlayerLeftBox:AddToggle("DisableVoid", { Text = "Disable Void / Kill Plane", Default = false, Tooltip = "Prevents Roblox from killing you when you fall out of the map" })
-DisableVoidToggle:OnChanged(function(val)
-    if val then workspace.FallenPartsDestroyHeight = -math.huge
-    else workspace.FallenPartsDestroyHeight = -500 end
-end)
+local voidConnection
+local function disableVoid()
+    workspace.FallenPartsDestroyHeight = -math.huge
+    if voidConnection then voidConnection:Disconnect() end
+    voidConnection = RunService.Heartbeat:Connect(function()
+        if workspace.FallenPartsDestroyHeight > -10000 then workspace.FallenPartsDestroyHeight = -math.huge end
+    end)
+end
+local function enableVoid()
+    if voidConnection then voidConnection:Disconnect(); voidConnection = nil end
+    workspace.FallenPartsDestroyHeight = -500
+end
+DisableVoidToggle:OnChanged(function(val) if val then disableVoid() else enableVoid() end end)
 
 PlayerLeftBox:AddDivider()
 PlayerLeftBox:AddLabel("Character Scaling")
@@ -205,9 +290,7 @@ local SizeSlider = PlayerLeftBox:AddSlider("CharSize", {
         end
     end
 })
-LocalPlayer.CharacterAdded:Connect(function()
-    if SizeSlider.Value ~= 1 then task.wait(0.5); SizeSlider:SetValue(SizeSlider.Value) end
-end)
+LocalPlayer.CharacterAdded:Connect(function() if SizeSlider.Value ~= 1 then task.wait(0.5); SizeSlider:SetValue(SizeSlider.Value) end end)
 
 -- ==========================================
 -- ESP SYSTEM
@@ -342,20 +425,16 @@ ToggleUIKeybind:AddKeyPicker("ToggleUIPicker", {
 KeybindsTab:AddLabel("Feature Keybinds")
 KeybindsTab:AddDivider()
 KeybindsTab:AddLabel("• Fly: F (Toggle)")
+KeybindsTab:AddLabel("• Fly Ascend: Jump Button")
+KeybindsTab:AddLabel("• Fly Descend: LeftShift (PC) or Toggle (Mobile)")
 KeybindsTab:AddLabel("• UI Toggle: RightControl")
 
--- [UI TWEAKS]
-UITab:AddToggle("CustomCursor", { 
-    Text = "Custom Cursor", 
-    Default = false, 
-    Callback = function(val) Library.ShowCustomCursor = val end 
-})
+UITab:AddToggle("CustomCursor", { Text = "Custom Cursor", Default = false, Callback = function(val) Library.ShowCustomCursor = val end })
 UITab:AddSlider("UIScale", {
     Text = "UI Scale", Default = 100, Min = 75, Max = 150, Rounding = 0, Suffix = "%",
     Callback = function(val) Library:SetDPIScale(val) end
 })
 
--- [SERVER INFO & COPY UTILITIES]
 SettingsRightBox:AddLabel("Server Information:")
 SettingsRightBox:AddDivider()
 SettingsRightBox:AddLabel("Place ID: " .. game.PlaceId)
@@ -366,24 +445,15 @@ SettingsRightBox:AddDivider()
 SettingsRightBox:AddLabel("Copy Utilities:")
 SettingsRightBox:AddButton({
     Text = "Copy Place ID",
-    Func = function() 
-        if setclipboard then setclipboard(tostring(game.PlaceId)) Library:Notify({Title = "Copied!", Description = "Place ID copied to clipboard.", Time = 2}) 
-        else Library:Notify({Title = "Error", Description = "Executor doesn't support clipboard!", Time = 2}) end
-    end
+    Func = function() if setclipboard then setclipboard(tostring(game.PlaceId)) Library:Notify({Title = "Copied!", Description = "Place ID copied.", Time = 2}) end end
 })
 SettingsRightBox:AddButton({
     Text = "Copy Job ID",
-    Func = function() 
-        if setclipboard then setclipboard(tostring(game.JobId)) Library:Notify({Title = "Copied!", Description = "Job ID copied to clipboard.", Time = 2}) 
-        else Library:Notify({Title = "Error", Description = "Executor doesn't support clipboard!", Time = 2}) end
-    end
+    Func = function() if setclipboard then setclipboard(tostring(game.JobId)) Library:Notify({Title = "Copied!", Description = "Job ID copied.", Time = 2}) end end
 })
 SettingsRightBox:AddButton({
     Text = "Copy User ID",
-    Func = function() 
-        if setclipboard then setclipboard(tostring(LocalPlayer.UserId)) Library:Notify({Title = "Copied!", Description = "User ID copied to clipboard.", Time = 2}) 
-        else Library:Notify({Title = "Error", Description = "Executor doesn't support clipboard!", Time = 2}) end
-    end
+    Func = function() if setclipboard then setclipboard(tostring(LocalPlayer.UserId)) Library:Notify({Title = "Copied!", Description = "User ID copied.", Time = 2}) end end
 })
 
 SettingsRightBox:AddDivider()
@@ -393,11 +463,4 @@ SettingsRightBox:AddButton({
     DoubleClick = true, Risky = true
 })
 
--- ==========================================
--- INITIAL NOTIFICATION
--- ==========================================
-Library:Notify({
-    Title = "Apex Admin Loaded",
-    Description = "v3.1.0 | Mobile buttons moved to top-left!",
-    Time = 3
-})
+Library:Notify({Title = "Apex Admin Loaded", Description = "v3.5.0 | Fly completely fixed!", Time = 3})
